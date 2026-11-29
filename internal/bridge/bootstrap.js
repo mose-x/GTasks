@@ -823,6 +823,10 @@
 
   function installUIStyles() {
     if (document.getElementById("gtasks-ui-style")) return;
+    if (!(document.head || document.documentElement)) {
+      onDocumentElement(installUIStyles);
+      return;
+    }
     var style = document.createElement("style");
     style.id = "gtasks-ui-style";
     style.textContent = [
@@ -1519,6 +1523,13 @@
   }
 
   function observeUI() {
+    if (uiObserverOn) return;
+    var root = document.body || document.documentElement;
+    if (!root) {
+      onDocumentElement(observeUI);
+      return;
+    }
+    uiObserverOn = true;
     var observer = new MutationObserver(function (records) {
       var needsHeader = !document.getElementById("gtasks-theme-btn") || !document.getElementById("gtasks-lang-btn");
       // 重挂先做，且单独兜异常：后面记录遍历里任何一步抛错都不能挡住它。
@@ -1546,6 +1557,29 @@
       }
     });
     observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+  }
+
+  // WebView2（Windows）的 AddScriptToExecuteOnDocumentCreated 跑在 <html> 之前：
+  // 此刻 body / head / documentElement 全是 null，任何 appendChild / observe 都会
+  // 抛异常把整轮 UI 安装打断——Windows 上首屏白屏、九宫格闪现、顶栏按钮晚到都是
+  // 这一个根因（macOS 有 WKUserScript 的 document-start 注入兜着，所以没暴露）。
+  // 这里等 documentElement 一出现立刻补挂，4ms 一轮，抢在页面首帧之前。
+  var uiObserverOn = false;
+
+  function onDocumentElement(callback) {
+    if (document.documentElement) {
+      callback();
+      return;
+    }
+    var timer = setInterval(function () {
+      if (document.documentElement) {
+        clearInterval(timer);
+        callback();
+      }
+    }, 4);
+    setTimeout(function () {
+      clearInterval(timer);
+    }, 8000);
   }
 
   // -------------------------------------------------------------- 启动遮罩
@@ -1617,6 +1651,12 @@
   // 要被拆掉），不能让 watchSplash 看见现成首屏就把遮罩收掉，只留硬超时兜底。
   function installSplash(skipReadyWatch) {
     if (document.getElementById(SPLASH_ID)) return;
+    if (!(document.body || document.documentElement)) {
+      onDocumentElement(function () {
+        installSplash(skipReadyWatch);
+      });
+      return;
+    }
     var palette = splashDark()
       ? { bg: "#1b1b1b", fg: "#9aa0a6", accent: "#8ab4f8" }
       : { bg: "#f8fafd", fg: "#5f6368", accent: "#1a73e8" };
