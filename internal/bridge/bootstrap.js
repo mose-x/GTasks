@@ -902,6 +902,26 @@
     return UI_MODES.indexOf(mode) >= 0 ? mode : "system";
   }
 
+  // 顶栏两颗按钮 fixed 挂在 body 上，color:inherit 拿到的是 body 字色——Google
+  // 暗色只改容器不改 body，图标会黑压压糊在暗色顶栏上。按当前模式显式给色。
+  function uiDarkNow() {
+    var mode = themeModeNow();
+    if (mode === "light") return false;
+    if (mode === "dark") return true;
+    try {
+      return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    } catch (ignored) {
+      return false;
+    }
+  }
+  function renderHeaderColors() {
+    var color = uiDarkNow() ? "#e3e3e3" : "#3c4043";
+    var themeButton = document.getElementById("gtasks-theme-btn");
+    var langButton = document.getElementById("gtasks-lang-btn");
+    if (themeButton) themeButton.style.color = color;
+    if (langButton) langButton.style.color = color;
+  }
+
   function renderThemeButton() {
     var button = document.getElementById("gtasks-theme-btn");
     if (!button) return;
@@ -909,6 +929,7 @@
     setHTML(button, UI_THEME_ICON[mode] || UI_THEME_ICON.system);
     button.title = themeTitle(mode);
     button.setAttribute("aria-label", button.title);
+    renderHeaderColors();
   }
 
   function renderLangButton() {
@@ -917,6 +938,7 @@
     setHTML(button, UI_LANG_ICON);
     button.title = langTitle();
     button.setAttribute("aria-label", button.title);
+    renderHeaderColors();
   }
 
   // 「?」按钮最近的定位祖先（实测是 .yVc39c，position:relative）。找不到就退
@@ -2121,6 +2143,16 @@
       try {
         window.addEventListener("resize", replaceHeaderButtons);
         window.addEventListener("scroll", onHeaderScroll, true);
+      } catch (ignored) {}
+      // 跟随系统时 OS 换外观：页面样式由媒体查询自己跟，图标颜色要手动刷。
+      try {
+        if (window.matchMedia) {
+          window
+            .matchMedia("(prefers-color-scheme: dark)")
+            .addEventListener("change", function () {
+              if (themeModeNow() === "system") renderHeaderColors();
+            });
+        }
       } catch (ignored) {}
       setInterval(headerSafetyCheck, 4000);
       decorateRows(document);
