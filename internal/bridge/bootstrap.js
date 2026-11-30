@@ -795,6 +795,38 @@
     system:
       '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M10.85 12.65h2.3L12 9l-1.15 3.65zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM14.3 16l-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9h-1.9z"/></svg>',
   };
+  // tasks.google.com 带 require-trusted-types-for CSP：Chromium 内核（Windows 的
+  // WebView2）会直接拒绝字符串赋 innerHTML，WebKit（macOS）不拦。统一走这里：
+  // 能建策略就用策略，建不了退 DOMParser 搬节点，两条路都不碰被禁的赋值。
+  var htmlPolicy = null;
+  try {
+    if (window.trustedTypes && typeof window.trustedTypes.createPolicy === "function") {
+      htmlPolicy = window.trustedTypes.createPolicy("gtasks-ui", {
+        createHTML: function (input) {
+          return input;
+        },
+      });
+    }
+  } catch (ignored) {
+    htmlPolicy = null;
+  }
+  function setHTML(element, html) {
+    if (htmlPolicy) {
+      element.innerHTML = htmlPolicy.createHTML(html);
+      return;
+    }
+    try {
+      element.innerHTML = html;
+      return;
+    } catch (ignored) {}
+    var parsed = new DOMParser().parseFromString(html, "text/html");
+    while (element.firstChild) element.removeChild(element.firstChild);
+    var source = parsed.body;
+    while (source && source.firstChild) {
+      element.appendChild(document.importNode(source.firstChild, true));
+    }
+  }
+
   var UI_MORE_ICON =
     '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>';
   var UI_LANG_ICON =
@@ -874,7 +906,7 @@
     var button = document.getElementById("gtasks-theme-btn");
     if (!button) return;
     var mode = themeModeNow();
-    button.innerHTML = UI_THEME_ICON[mode] || UI_THEME_ICON.system;
+    setHTML(button, UI_THEME_ICON[mode] || UI_THEME_ICON.system);
     button.title = themeTitle(mode);
     button.setAttribute("aria-label", button.title);
   }
@@ -882,7 +914,7 @@
   function renderLangButton() {
     var button = document.getElementById("gtasks-lang-btn");
     if (!button) return;
-    button.innerHTML = UI_LANG_ICON;
+    setHTML(button, UI_LANG_ICON);
     button.title = langTitle();
     button.setAttribute("aria-label", button.title);
   }
@@ -1012,6 +1044,8 @@
 
   function placeFixedButton(button, top, right) {
     button.style.position = "fixed";
+    // Google 顶栏自带高层级，fixed 挂到 body 后不抬 z-index 会被整条盖住。
+    button.style.zIndex = "9999";
     button.style.top = Math.round(top) + "px";
     button.style.right = right + "px";
   }
@@ -1491,7 +1525,7 @@
     button.setAttribute("tabindex", "-1");
     button.title = listOptionsTitle();
     button.setAttribute("aria-label", button.title);
-    button.innerHTML = UI_MORE_ICON;
+    setHTML(button, UI_MORE_ICON);
     for (var index = 0; index < ROW_MENU_EVENTS.length; index++) {
       button.addEventListener(ROW_MENU_EVENTS[index], swallowRowEvent);
     }
@@ -1686,7 +1720,8 @@
         "transition:opacity .24s ease",
       ].join(";"),
     );
-    splash.innerHTML =
+    setHTML(
+      splash,
       '<div style="width:54px;height:54px;border-radius:16px;background:' +
       palette.accent +
       ';display:flex;align-items:center;justify-content:center;margin-bottom:22px">' +
@@ -1698,7 +1733,8 @@
       ';border-top-color:transparent;animation:gtasks-splash-spin .8s linear infinite"></span>' +
       "<span>" +
       tt("session.splash", "正在载入 Google Tasks…") +
-      "</span></div>";
+      "</span></div>",
+    );
     (document.head || document.documentElement).appendChild(style);
     (document.body || document.documentElement).appendChild(splash);
     if (skipReadyWatch) {
@@ -1808,7 +1844,8 @@
         );
       })
       .join("");
-    node.innerHTML =
+    setHTML(
+      node,
       '<div style="width:440px;max-width:calc(100vw - 48px);max-height:calc(100vh - 96px);display:flex;flex-direction:column;' +
       "background:" +
       c.card +
@@ -1831,7 +1868,8 @@
       '">' +
       buttons +
       "</div>" +
-      "</div>";
+      "</div>",
+    );
     var handlers = opts.buttons || [];
     var nodes = node.querySelectorAll("[data-gtasks-dialog-btn]");
     for (var index = 0; index < nodes.length; index++) {
@@ -2092,10 +2130,8 @@
     else document.addEventListener("DOMContentLoaded", boot);
   }
 
-  // 页面配色全靠 prefers-color-scheme 媒体查询驱动（实测 98 个 media 块），
-  // 原生外观一变就会立刻重算，不需要重载会话页——之前每次切主题都 Reload
-  // 一次，白白卡上两三秒。只有媒体查询确实没跟上（个别 WebView 不同步窗口
-  // 外观）才请 Go 兜底重载，dark 由 Go 传入，页面自己算不出「应该是什么」。
+  // macOS / Linux 靠原生外观让媒体查询即时重算；Windows 由 applyPageTheme
+  // 直接改样式。这里只保留非 Windows 后端的兜底重载。
   function verifyColorScheme(expectedDark) {
     if (typeof expectedDark !== "boolean" || !window.matchMedia) return;
     setTimeout(function () {
@@ -2105,6 +2141,84 @@
         }
       } catch (ignored) {}
     }, 700);
+  }
+
+  // Windows 的 WebView2 不跟随 Wails 的窗口外观，prefers-color-scheme 永远
+  // 停在系统值。这里直接重建 Google 页的内联样式表：浅色去掉 dark 媒体块，
+  // 暗色把 dark 媒体块展开，system 恢复原文，避免为了改配色重载会话。
+  var originalPageStyles = new WeakMap();
+  var pageThemeObserver = null;
+  function isDarkMediaRule(rule) {
+    return rule.type === 4 && /prefers-color-scheme\s*:\s*dark/i.test(rule.conditionText || "");
+  }
+  function renderThemeRules(rules, mode) {
+    var output = [];
+    for (var rule of Array.from(rules || [])) {
+      if (isDarkMediaRule(rule)) {
+        if (mode === "dark") output.push(renderThemeRules(rule.cssRules, mode));
+        continue;
+      }
+      var text = rule.cssText || "";
+      var brace = text.indexOf("{");
+      if (rule.type !== 1 && rule.cssRules && brace >= 0) {
+        output.push(text.slice(0, brace + 1) + renderThemeRules(rule.cssRules, mode) + "}");
+      } else {
+        output.push(text);
+      }
+    }
+    return output.join("\n");
+  }
+  function watchPageThemeStyles() {
+    if (pageThemeObserver || typeof MutationObserver !== "function") return;
+    pageThemeObserver = new MutationObserver(function (records) {
+      var changed = false;
+      for (var record of records) {
+        if (record.target && record.target.nodeName === "STYLE") {
+          originalPageStyles.delete(record.target);
+          changed = true;
+        } else if (Array.from(record.addedNodes || []).some(function (node) {
+          return node.nodeName === "STYLE";
+        })) {
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      var mode = themeModeNow();
+      if (mode !== "system") applyPageTheme(mode);
+    });
+    pageThemeObserver.observe(document, { childList: true, subtree: true });
+  }
+  function applyPageTheme(mode) {
+    if (!document.querySelectorAll || !document.styleSheets) return;
+    if (pageThemeObserver) pageThemeObserver.disconnect();
+    var styles = Array.from(document.querySelectorAll("style"));
+    for (var style of styles) {
+      try {
+        var sheet = style.sheet;
+        if (!sheet || !sheet.cssRules) continue;
+        if (!originalPageStyles.has(style)) {
+          originalPageStyles.set(style, {
+            source: style.textContent || "",
+            light: renderThemeRules(sheet.cssRules, "light"),
+            dark: renderThemeRules(sheet.cssRules, "dark"),
+          });
+        }
+        var variants = originalPageStyles.get(style);
+        style.textContent = mode === "system" ? variants.source : variants[mode];
+      } catch (ignored) {}
+    }
+    if (mode !== "system") watchPageThemeStyles();
+  }
+  function schedulePageTheme() {
+    var apply = function () {
+      applyPageTheme(themeModeNow());
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", apply, { once: true });
+    }
+    window.addEventListener("load", apply, { once: true });
+    setTimeout(apply, 300);
+    setTimeout(apply, 1200);
   }
 
   // Go 侧在页面 ready 后把当前主题推下来，按钮图标随之刷新。
@@ -2123,14 +2237,17 @@
     relabelUI();
   };
 
-  api.setThemeMode = function (mode, dark) {
+  api.setThemeMode = function (mode, dark, forcePageTheme) {
     window.__gtaskThemeMode = UI_MODES.indexOf(mode) >= 0 ? mode : "system";
     // 存一份给下次启动的启动遮罩用：它跑在 document-start，等不到 Go 回话。
     try {
       localStorage.setItem(UI_THEME_KEY, window.__gtaskThemeMode);
     } catch (ignored) {}
     renderThemeButton();
-    verifyColorScheme(dark);
+    if (forcePageTheme) {
+      applyPageTheme(window.__gtaskThemeMode);
+      schedulePageTheme();
+    } else verifyColorScheme(dark);
   };
 
   // Go 侧切语言 / 兜底重载的导航到达之前，先给当前页盖上遮罩：点击到新文档
