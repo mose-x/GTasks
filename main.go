@@ -192,6 +192,9 @@ func main() {
 		// 从导航到 Google 首屏渲染完有 1~3 秒空档，底色跟主题走，页面侧再由
 		// bootstrap 盖一层同色的启动遮罩。
 		BackgroundColour: rgbaOf(theme.PageBackground(startDark)),
+		// Windows 的标题栏主题在创建窗口时就要定下来：创建后再补 DWM 属性会
+		// 和 Wails 自己的初始化抢，保存的明亮模式首屏会先闪成系统暗色。
+		Windows: application.WindowsWindow{Theme: windowsThemeOf(themeManager.Mode())},
 	}
 	if runtime.GOOS == "windows" {
 		// The Windows backend never applies WebviewWindowOptions.JS to a window
@@ -282,6 +285,7 @@ func main() {
 			MinHeight: 560,
 			// 工作台固定深色，底色跟 workbench.css 的 --bg 一致。
 			BackgroundColour: rgbaOf(theme.WorkbenchBackground()),
+			Windows:          application.WindowsWindow{Theme: application.Dark},
 			Mac: application.MacWindow{
 				// 工作台是逆向工具，固定深色；不跟全局主题走，避免浅色模式下
 				// 标题栏和内容区一个白一个黑。
@@ -362,17 +366,17 @@ func main() {
 		themePicker.open(win, name, themeManager.Mode(), x, y)
 	})
 
-	// 主题切换后把模式推给窗口：Google 页的配色全靠 prefers-color-scheme 媒体
-	// 查询驱动，原生外观一变立刻重算，不需要重载；工作台改自己的 data-theme，
-	// 并刷新 Google 页注入的主题按钮图标。媒体查询确实没跟上时（个别 WebView
-	// 不同步窗口外观），页面回报 reloadForTheme，由下面那个命令兜底重载。
+	// 主题切换后把模式推给窗口：Windows 的 WebView2 不跟随原生外观，由页面
+	// 直接重建样式；其它平台仍靠 prefers-color-scheme 即时重算。工作台改自己
+	// 的 data-theme，并刷新 Google 页注入的主题按钮图标。
+	forcePageTheme := runtime.GOOS == "windows"
 	themeManager.OnChange(func(mode theme.Mode) {
 		script := fmt.Sprintf("window.__gtasksTheme&&window.__gtasksTheme(%q);", string(mode))
 		if workbench := lookupWindow(workbenchName); workbench != nil {
 			workbench.ExecJS(script)
 		}
 		dark := theme.EffectiveDark(mode)
-		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t);", string(mode), dark))
+		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t,%t);", string(mode), dark, forcePageTheme))
 
 		// 标题栏跟内容一起变；工作台固定深色，不参与。
 		theme.ApplyWindow(mainWindow.NativeWindow(), mode)
@@ -424,8 +428,8 @@ func main() {
 	// 页面每次加载完都会 announce 一次，趁机把当前主题补进注入的按钮。
 	sessionBridge.SetReadyHandler(func(json.RawMessage) {
 		mode := themeManager.Mode()
-		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t);",
-			string(mode), theme.EffectiveDark(mode)))
+		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t,%t);",
+			string(mode), theme.EffectiveDark(mode), forcePageTheme))
 		// 升级对话框要显示「当前版本」，页面加载完就把版本号推下去。
 		mainWindow.ExecJS(fmt.Sprintf("window.__gtasksVersion = %q;", version))
 		// 页面每次加载完都补一次词表，保证注入按钮的文案和当前语言同步。
@@ -756,6 +760,20 @@ func applyWindowThemeSoon(win *application.WebviewWindow, mode func() theme.Mode
 			time.Sleep(10 * time.Millisecond)
 		}
 	}()
+}
+
+// windowsThemeOf 把全局外观模式翻译成 Wails 的 Windows 窗口主题：跟随系统时
+// 交给 Wails 监听 OS 变化，固定明亮 / 暗黑则在创建窗口时钉死，避免首屏标题栏
+// 先按系统外观闪一下。
+func windowsThemeOf(mode theme.Mode) application.Theme {
+	switch mode {
+	case theme.Light:
+		return application.Light
+	case theme.Dark:
+		return application.Dark
+	default:
+		return application.SystemDefault
+	}
 }
 
 // themePath 是全局外观模式的持久化位置。
