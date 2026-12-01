@@ -43,6 +43,7 @@
       <button class="tab" data-tab="ops" data-i18n="wb.tab.ops">操作映射</button>
       <button class="tab" data-tab="manual" data-i18n="wb.tab.manual">手动调用</button>
       <button class="tab" data-tab="session" data-i18n="wb.tab.session">会话信息</button>
+      <button class="tab" data-tab="net" data-i18n="wb.tab.net">网络代理</button>
     </nav>
 
     <main class="content">
@@ -206,6 +207,47 @@
           <pre id="sessionDump" class="dump">尚未获取</pre>
           <h2 class="subhead" data-i18n="wb.html.runtimePaths">运行时路径</h2>
           <pre id="configDump" class="dump">尚未获取</pre>
+        </div>
+      </section>
+      <section class="tabpane" id="pane-net">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 data-i18n="wb.html.netHead">更新网络代理</h2>
+            <div class="panel-actions">
+              <button id="btnProxyCheck" data-i18n="wb.html.proxyCheck">测试连通</button>
+              <button id="btnProxySave" class="primary" data-i18n="wb.html.proxySave">保存</button>
+            </div>
+          </div>
+          <p class="hint" data-i18n="wb.html.netHint">只作用于检查更新与下载更新</p>
+          <label class="field">
+            <span data-i18n="wb.html.proxyEnabled">启用代理</span>
+            <input id="chkProxyEnabled" type="checkbox" />
+          </label>
+          <div class="row">
+            <label class="field grow">
+              <span data-i18n="wb.html.proxyMode">模式</span>
+              <select id="selProxyMode">
+                <option value="system" data-i18n="wb.html.modeSystem">跟随系统</option>
+                <option value="custom" data-i18n="wb.html.modeCustom">自定义</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="wb.html.proxyProtocol">协议</span>
+              <select id="selProxyProtocol">
+                <option value="http">http</option>
+                <option value="socks5">socks5</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span data-i18n="wb.html.proxyUrl">代理地址</span>
+            <input id="inputProxyUrl" type="text" placeholder="127.0.0.1:7890" />
+          </label>
+          <label class="field">
+            <span data-i18n="wb.html.githubMirror">GitHub 镜像</span>
+            <input id="inputMirror" type="text" placeholder="https://gh-proxy.example.com" />
+          </label>
+          <pre id="proxyStatus" class="dump">-</pre>
         </div>
       </section>
     </main>

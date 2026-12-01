@@ -700,6 +700,63 @@ function bindUI() {
   $("btnCopyConfig").addEventListener("click", () =>
     copyText($("configDump").textContent, t("wb.pathConfig", "路径配置")),
   );
+
+  $("btnProxySave").addEventListener("click", saveProxy);
+  $("btnProxyCheck").addEventListener("click", checkProxy);
+}
+
+// ------------------------------------------------------------ 更新网络代理
+async function loadProxy() {
+  try {
+    const cfg = await api("/api/proxy");
+    applyProxyForm(cfg);
+  } catch (error) {
+    $("proxyStatus").textContent = String(error.message || error);
+  }
+}
+
+function applyProxyForm(cfg) {
+  $("chkProxyEnabled").checked = !!cfg.enabled;
+  $("selProxyMode").value = cfg.mode === "custom" ? "custom" : "system";
+  $("selProxyProtocol").value = cfg.protocol === "socks5" ? "socks5" : "http";
+  $("inputProxyUrl").value = cfg.url || "";
+  $("inputMirror").value = cfg.githubMirror || "";
+}
+
+function proxyPayload() {
+  return {
+    enabled: $("chkProxyEnabled").checked,
+    mode: $("selProxyMode").value,
+    protocol: $("selProxyProtocol").value,
+    url: $("inputProxyUrl").value,
+    githubMirror: $("inputMirror").value,
+  };
+}
+
+async function saveProxy() {
+  try {
+    const cfg = await api("/api/proxy", { method: "POST", body: proxyPayload() });
+    applyProxyForm(cfg);
+    $("proxyStatus").textContent = t("wb.html.proxySaved", "已保存，下一次检查 / 下载更新即生效");
+    toast(t("wb.html.proxySaved", "已保存，下一次检查 / 下载更新即生效"));
+  } catch (error) {
+    toast(String(error.message || error), true);
+  }
+}
+
+async function checkProxy() {
+  $("proxyStatus").textContent = "…";
+  try {
+    const result = await api("/api/proxy/check", { method: "POST" });
+    if (result.ok) {
+      const status = result.status ? " (HTTP " + result.status + ")" : "";
+      $("proxyStatus").textContent = t("wb.html.proxyOk", "连通成功") + status;
+    } else {
+      $("proxyStatus").textContent = t("wb.html.proxyFail", "连通失败") + (result.error ? ": " + result.error : "");
+    }
+  } catch (error) {
+    $("proxyStatus").textContent = t("wb.html.proxyFail", "连通失败") + ": " + (error.message || error);
+  }
 }
 
 async function init() {
@@ -723,6 +780,7 @@ async function init() {
   probe();
   loadConfig();
   loadOps();
+  loadProxy();
   timers.push(setInterval(refreshState, 4000));
   timers.push(setInterval(pollSniff, 1200));
 }
