@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 )
 
 // applySystemProxy 在 Linux 等平台上按环境变量探测系统代理，
