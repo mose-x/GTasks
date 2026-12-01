@@ -147,6 +147,37 @@ func TestParseProxyPart(t *testing.T) {
 	}
 }
 
+func TestSelectWindowsProxy(t *testing.T) {
+	cases := map[string]string{
+		"http=1.2.3.4:8080;https=1.2.3.4:7890": "http://1.2.3.4:7890",
+		"https=1.2.3.4:7890;http=1.2.3.4:8080": "http://1.2.3.4:7890",
+		"127.0.0.1:7890;<-loopback":            "http://127.0.0.1:7890",
+		"socks=1.2.3.4:1080":                   "socks5://1.2.3.4:1080",
+		"":                                     "",
+		"<-loopback":                           "",
+	}
+	for in, want := range cases {
+		if got := selectWindowsProxy(in); got != want {
+			t.Fatalf("selectWindowsProxy(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestProxyConfigCheckError(t *testing.T) {
+	if err := (ProxyConfig{Enabled: true, Mode: "custom"}).CheckError(); err == nil {
+		t.Fatal("custom without url should error")
+	}
+	if err := (ProxyConfig{Enabled: true, Mode: "custom", URL: "127.0.0.1:7890"}).CheckError(); err != nil {
+		t.Fatalf("custom with url: %v", err)
+	}
+	if err := (ProxyConfig{Enabled: true, Mode: "system"}).CheckError(); err != nil {
+		t.Fatalf("system: %v", err)
+	}
+	if err := (ProxyConfig{}).CheckError(); err != nil {
+		t.Fatalf("disabled: %v", err)
+	}
+}
+
 func TestHasScheme(t *testing.T) {
 	if !hasScheme("http://x") || !hasScheme("socks5://x") || hasScheme("127.0.0.1:7890") || hasScheme("://x") {
 		t.Fatal("hasScheme misclassifies")

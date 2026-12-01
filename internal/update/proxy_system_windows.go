@@ -5,7 +5,6 @@ package update
 import (
 	"net/http"
 	"net/url"
-	"strings"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -30,30 +29,9 @@ func applySystemProxy(transport *http.Transport) {
 		return
 	}
 
-	var proxyStr string
-	for _, part := range strings.Split(server, ";") {
-		scheme, addr := parseProxyPart(part)
-		switch scheme {
-		case "https":
-			if proxyStr == "" {
-				proxyStr = "http://" + addr
-			}
-		case "http":
-			if proxyStr == "" {
-				proxyStr = "http://" + addr
-			}
-		case "socks":
-			if proxyStr == "" {
-				proxyStr = "socks5://" + addr
-			}
-		}
-	}
+	proxyStr := selectWindowsProxy(server)
 	if proxyStr == "" {
-		if !hasScheme(server) {
-			proxyStr = "http://" + server
-		} else {
-			proxyStr = server
-		}
+		return
 	}
 
 	proxyURL, err := url.Parse(proxyStr)

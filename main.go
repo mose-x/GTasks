@@ -445,13 +445,20 @@ func main() {
 			}
 			go func() {
 				result := map[string]any{"ok": false}
-				client, err := cfg.Client(10 * time.Second)
-				if err == nil {
-					var resp *http.Response
-					resp, err = client.Get("https://github.com/")
-					if resp != nil {
-						resp.Body.Close()
-						result["status"] = resp.StatusCode
+				var err error
+				if cerr := cfg.CheckError(); cerr != nil {
+					result["code"] = "urlRequired"
+					err = cerr
+				} else {
+					var client *http.Client
+					client, err = cfg.Client(10 * time.Second)
+					if err == nil {
+						var resp *http.Response
+						resp, err = client.Get("https://github.com/")
+						if resp != nil {
+							resp.Body.Close()
+							result["status"] = resp.StatusCode
+						}
 					}
 				}
 				if err != nil {
@@ -567,13 +574,21 @@ func withProxyRoutes(next http.Handler, path string) http.Handler {
 			return
 		}
 		result := map[string]any{"ok": false}
-		client, err := update.LoadProxyConfig(path).Client(10 * time.Second)
-		if err == nil {
-			var resp *http.Response
-			resp, err = client.Get("https://github.com/")
-			if resp != nil {
-				resp.Body.Close()
-				result["status"] = resp.StatusCode
+		cfg := update.LoadProxyConfig(path)
+		var err error
+		if cerr := cfg.CheckError(); cerr != nil {
+			result["code"] = "urlRequired"
+			err = cerr
+		} else {
+			var client *http.Client
+			client, err = cfg.Client(10 * time.Second)
+			if err == nil {
+				var resp *http.Response
+				resp, err = client.Get("https://github.com/")
+				if resp != nil {
+					resp.Body.Close()
+					result["status"] = resp.StatusCode
+				}
 			}
 		}
 		if err != nil {

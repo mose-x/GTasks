@@ -2,6 +2,7 @@ package update
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -115,6 +116,60 @@ func parseProxyPart(part string) (string, string) {
 		return strings.ToLower(part[:idx]), part[idx+1:]
 	}
 	return "", part
+}
+
+// selectWindowsProxy 从 Windows 注册表 ProxyServer 的多条目格式里挑出单一
+// 代理地址：https 条目优先且可覆盖（它代表「访问 https 目标所用的代理」，
+// 方案必须写 http://，代理本身说 plain HTTP CONNECT），其次 http、socks；
+// "<-loopback" 这类 bypass token 与空条目跳过；没有任何带方案前缀的条目时，
+// 第一个裸地址按 http 处理。与 SVC 的 proxy_windows.go 语义一致。
+func selectWindowsProxy(server string) string {
+	var proxyStr string
+	for _, part := range strings.Split(server, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" || strings.HasPrefix(part, "<") {
+			continue
+		}
+		scheme, addr := parseProxyPart(part)
+		switch scheme {
+		case "https":
+			proxyStr = "http://" + addr
+		case "http":
+			if proxyStr == "" {
+				proxyStr = "http://" + addr
+			}
+		case "socks":
+			if proxyStr == "" {
+				proxyStr = "socks5://" + addr
+			}
+		}
+	}
+	if proxyStr != "" {
+		return proxyStr
+	}
+	for _, part := range strings.Split(server, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" || strings.HasPrefix(part, "<") {
+			continue
+		}
+		if scheme, _ := parseProxyPart(part); scheme == "" {
+			if !hasScheme(part) {
+				return "http://" + part
+			}
+			return part
+		}
+	}
+	return ""
+}
+
+// CheckError 是配置本身的预检错误，不发起网络请求：custom 模式地址为空时
+// 以前会静默回退直连，纯代理网络下挂满超时再报一个误导性的「连通失败」
+// （SVC #39 踩过的坑），这里提前拒绝给明确提示。
+func (c ProxyConfig) CheckError() error {
+	if c.Enabled && c.Mode == "custom" && c.URL == "" {
+		return errors.New("custom proxy mode requires a proxy address")
+	}
+	return nil
 }
 
 // hasScheme 判断 s 是否带 RFC 3986 方案前缀（要求 "://" 分隔），
