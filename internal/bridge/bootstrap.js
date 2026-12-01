@@ -870,8 +870,8 @@
       ".gtasks-hbtn:hover, .gtasks-hbtn:focus { background: rgba(128,134,139,.14); outline: none; }",
       // 「?」菜单里我们克隆出来的三项：Google 的悬停高亮靠 jsaction 委托加类，
       // 属性剥掉后就不会再亮，这里按主题自带给原生行一致的悬停 / 聚焦底色。
-      "@media (prefers-color-scheme: dark) { [data-gtasks-workbench]:hover, [data-gtasks-workbench]:focus, [data-gtasks-update]:hover, [data-gtasks-update]:focus, [data-gtasks-about]:hover, [data-gtasks-about]:focus { background: rgba(255,255,255,.08); } }",
-      "@media (prefers-color-scheme: light) { [data-gtasks-workbench]:hover, [data-gtasks-workbench]:focus, [data-gtasks-update]:hover, [data-gtasks-update]:focus, [data-gtasks-about]:hover, [data-gtasks-about]:focus { background: rgba(60,64,67,.08); } }",
+      "@media (prefers-color-scheme: dark) { [data-gtasks-workbench]:hover, [data-gtasks-workbench]:focus, [data-gtasks-proxy]:hover, [data-gtasks-proxy]:focus, [data-gtasks-update]:hover, [data-gtasks-update]:focus, [data-gtasks-about]:hover, [data-gtasks-about]:focus { background: rgba(255,255,255,.08); } }",
+      "@media (prefers-color-scheme: light) { [data-gtasks-workbench]:hover, [data-gtasks-workbench]:focus, [data-gtasks-proxy]:hover, [data-gtasks-proxy]:focus, [data-gtasks-update]:hover, [data-gtasks-update]:focus, [data-gtasks-about]:hover, [data-gtasks-about]:focus { background: rgba(60,64,67,.08); } }",
       // 主题 / 语言两颗按钮绝对定位在「?」右边的空档里。Google 那个行内容器里混着
       // block 级的墨水（ripple）容器，按钮留在行内会被挤到第二行，把顶栏撑高 40px，
       // 连带「支持」菜单也弹到顶栏上面去。
@@ -1161,6 +1161,14 @@
         workbenchItem.querySelector(".aqdrmf-rymPhb-fpDzbe-fmcmS");
       if (text) text.textContent = label;
     }
+    var proxyItem = document.querySelector("[data-gtasks-proxy]");
+    if (proxyItem) {
+      var proxyText = tt("menu.proxySettings", "网络代理…");
+      proxyItem.setAttribute("aria-label", proxyText);
+      proxyItem.setAttribute("title", proxyText);
+      var proxyLabel = proxyItem.querySelector("[data-gtasks-support-label]");
+      if (proxyLabel) proxyLabel.textContent = proxyText;
+    }
     var updateLabel = document.querySelector("[data-gtasks-update] [data-gtasks-support-label]");
     if (updateLabel) updateLabel.textContent = tt("menu.checkUpdate", "检查更新…");
     var aboutLabel = document.querySelector("[data-gtasks-about] [data-gtasks-support-label]");
@@ -1286,6 +1294,17 @@
         function () {
           closeMenu(menu);
           uiCommand("openWorkbench", {});
+        },
+        menu,
+      ),
+    );
+    menu.appendChild(
+      ownSupportItem(
+        "data-gtasks-proxy",
+        tt("menu.proxySettings", "网络代理…"),
+        function () {
+          closeMenu(menu);
+          uiCommand("openProxySettings");
         },
         menu,
       ),
@@ -1745,17 +1764,17 @@
     setHTML(
       splash,
       '<div style="width:54px;height:54px;border-radius:16px;background:' +
-      palette.accent +
-      ';display:flex;align-items:center;justify-content:center;margin-bottom:22px">' +
-      SPLASH_LOGO +
-      "</div>" +
-      '<div style="display:flex;align-items:center;gap:10px">' +
-      '<span style="width:15px;height:15px;border-radius:50%;border:2px solid ' +
-      palette.accent +
-      ';border-top-color:transparent;animation:gtasks-splash-spin .8s linear infinite"></span>' +
-      "<span>" +
-      tt("session.splash", "正在载入 Google Tasks…") +
-      "</span></div>",
+        palette.accent +
+        ';display:flex;align-items:center;justify-content:center;margin-bottom:22px">' +
+        SPLASH_LOGO +
+        "</div>" +
+        '<div style="display:flex;align-items:center;gap:10px">' +
+        '<span style="width:15px;height:15px;border-radius:50%;border:2px solid ' +
+        palette.accent +
+        ';border-top-color:transparent;animation:gtasks-splash-spin .8s linear infinite"></span>' +
+        "<span>" +
+        tt("session.splash", "正在载入 Google Tasks…") +
+        "</span></div>",
     );
     (document.head || document.documentElement).appendChild(style);
     (document.body || document.documentElement).appendChild(splash);
@@ -1869,28 +1888,28 @@
     setHTML(
       node,
       '<div style="width:440px;max-width:calc(100vw - 48px);max-height:calc(100vh - 96px);display:flex;flex-direction:column;' +
-      "background:" +
-      c.card +
-      ";color:" +
-      c.fg +
-      ";border:1px solid " +
-      c.line +
-      ";border-radius:14px;" +
-      'box-shadow:0 18px 48px rgba(0,0,0,.35);overflow:hidden">' +
-      '<div style="padding:18px 20px 10px;font-size:15px;font-weight:600">' +
-      esc(opts.title) +
-      "</div>" +
-      '<div data-gtasks-dialog-body style="padding:4px 20px 14px;overflow:auto;color:' +
-      c.fg +
-      '">' +
-      (opts.body || "") +
-      "</div>" +
-      '<div style="display:flex;justify-content:flex-end;gap:10px;padding:12px 20px 16px;border-top:1px solid ' +
-      c.line +
-      '">' +
-      buttons +
-      "</div>" +
-      "</div>",
+        "background:" +
+        c.card +
+        ";color:" +
+        c.fg +
+        ";border:1px solid " +
+        c.line +
+        ";border-radius:14px;" +
+        'box-shadow:0 18px 48px rgba(0,0,0,.35);overflow:hidden">' +
+        '<div style="padding:18px 20px 10px;font-size:15px;font-weight:600">' +
+        esc(opts.title) +
+        "</div>" +
+        '<div data-gtasks-dialog-body style="padding:4px 20px 14px;overflow:auto;color:' +
+        c.fg +
+        '">' +
+        (opts.body || "") +
+        "</div>" +
+        '<div style="display:flex;justify-content:flex-end;gap:10px;padding:12px 20px 16px;border-top:1px solid ' +
+        c.line +
+        '">' +
+        buttons +
+        "</div>" +
+        "</div>",
     );
     var handlers = opts.buttons || [];
     var nodes = node.querySelectorAll("[data-gtasks-dialog-btn]");
@@ -1950,6 +1969,151 @@
       ';transition:width .2s ease"></div></div>'
     );
   }
+
+  // 「网络代理」设置对话框：外壳与关于同款，正文是表单。字段值由 Go 推下来
+  // （showProxyDialog / setProxyConfig），保存与连通测试走 uiCommand 回 Go，
+  // 结果再由 Go 推回 proxyCheckResult —— 页面自己不发任何跨源请求。
+  // 全部 innerHTML 经 setHTML（WebView2 的 trusted-types 下唯一安全路径），
+  // 配色取 dialogColors()，mac / win 两个内核都不依赖外部 CSS。
+  function proxyFieldStyle(c) {
+    return (
+      "width:100%;box-sizing:border-box;background:" +
+      (dialogDark() ? "#202124" : "#ffffff") +
+      ";color:" +
+      c.fg +
+      ";border:1px solid " +
+      c.line +
+      ";border-radius:8px;padding:6px 10px;font:inherit"
+    );
+  }
+  function proxyLabelRow(c, text) {
+    return '<div style="color:' + c.sub + ';font-size:12px;margin:10px 0 4px">' + esc(text) + "</div>";
+  }
+  api.showProxyDialog = function (cfg) {
+    cfg = cfg || {};
+    var c = dialogColors();
+    var fs = proxyFieldStyle(c);
+    var body =
+      '<div style="color:' +
+      c.sub +
+      ';font-size:12px;margin-bottom:6px">' +
+      esc(tt("proxy.hint", "只作用于检查更新与下载更新")) +
+      "</div>" +
+      '<label style="display:flex;align-items:center;gap:8px;cursor:pointer">' +
+      '<input type="checkbox" id="gtasks-proxy-enabled"' +
+      (cfg.enabled ? " checked" : "") +
+      "><span>" +
+      esc(tt("proxy.enabled", "启用代理")) +
+      "</span></label>" +
+      proxyLabelRow(c, tt("proxy.mode", "模式")) +
+      '<div style="display:flex;gap:10px">' +
+      '<select id="gtasks-proxy-mode" style="' +
+      fs +
+      ';flex:1">' +
+      '<option value="system"' +
+      (cfg.mode !== "custom" ? " selected" : "") +
+      ">" +
+      esc(tt("proxy.modeSystem", "跟随系统")) +
+      "</option>" +
+      '<option value="custom"' +
+      (cfg.mode === "custom" ? " selected" : "") +
+      ">" +
+      esc(tt("proxy.modeCustom", "自定义")) +
+      "</option>" +
+      "</select>" +
+      '<select id="gtasks-proxy-protocol" style="' +
+      fs +
+      ';width:110px">' +
+      '<option value="http"' +
+      (cfg.protocol !== "socks5" ? " selected" : "") +
+      ">http</option>" +
+      '<option value="socks5"' +
+      (cfg.protocol === "socks5" ? " selected" : "") +
+      ">socks5</option>" +
+      "</select>" +
+      "</div>" +
+      proxyLabelRow(c, tt("proxy.url", "代理地址")) +
+      '<input id="gtasks-proxy-url" type="text" style="' +
+      fs +
+      '" placeholder="127.0.0.1:7890" value="' +
+      esc(cfg.url || "") +
+      '">' +
+      proxyLabelRow(c, tt("proxy.mirror", "GitHub 镜像（留空 = 不镜像）")) +
+      '<input id="gtasks-proxy-mirror" type="text" style="' +
+      fs +
+      '" value="' +
+      esc(cfg.githubMirror || "") +
+      '">' +
+      '<div id="gtasks-proxy-status" style="color:' +
+      c.sub +
+      ';font-size:12px;margin-top:10px"></div>';
+    var node = openDialog({
+      title: tt("proxy.title", "网络代理"),
+      body: body,
+      buttons: [
+        {
+          label: tt("proxy.check", "测试连通"),
+          onClick: function () {
+            proxyStatusText(tt("proxy.checking", "正在测试…"));
+            uiCommand("checkProxy", {});
+          },
+        },
+        {
+          label: tt("proxy.close", "关闭"),
+          onClick: closeDialog,
+        },
+        {
+          label: tt("proxy.save", "保存"),
+          primary: true,
+          onClick: function () {
+            uiCommand("saveProxy", proxyFormValues());
+          },
+        },
+      ],
+    });
+    void node;
+  };
+  function proxyFormValues() {
+    var enabled = document.getElementById("gtasks-proxy-enabled");
+    var mode = document.getElementById("gtasks-proxy-mode");
+    var protocol = document.getElementById("gtasks-proxy-protocol");
+    var url = document.getElementById("gtasks-proxy-url");
+    var mirror = document.getElementById("gtasks-proxy-mirror");
+    return {
+      enabled: !!enabled && enabled.checked,
+      mode: mode ? mode.value : "system",
+      protocol: protocol ? protocol.value : "http",
+      url: url ? url.value : "",
+      githubMirror: mirror ? mirror.value : "",
+    };
+  }
+  function proxyStatusText(text) {
+    var status = document.getElementById("gtasks-proxy-status");
+    if (status) status.textContent = text;
+  }
+  // Go 保存完把归一化后的配置推回来，表单跟着刷（对话框没开就是空操作）。
+  api.setProxyConfig = function (cfg) {
+    cfg = cfg || {};
+    var enabled = document.getElementById("gtasks-proxy-enabled");
+    if (!enabled) return;
+    enabled.checked = !!cfg.enabled;
+    var mode = document.getElementById("gtasks-proxy-mode");
+    if (mode) mode.value = cfg.mode === "custom" ? "custom" : "system";
+    var protocol = document.getElementById("gtasks-proxy-protocol");
+    if (protocol) protocol.value = cfg.protocol === "socks5" ? "socks5" : "http";
+    var url = document.getElementById("gtasks-proxy-url");
+    if (url) url.value = cfg.url || "";
+    var mirror = document.getElementById("gtasks-proxy-mirror");
+    if (mirror) mirror.value = cfg.githubMirror || "";
+  };
+  api.proxyCheckResult = function (result) {
+    result = result || {};
+    if (result.ok) {
+      proxyStatusText(tt("proxy.checkOk", "连通成功") + (result.status ? " (HTTP " + result.status + ")" : ""));
+      return;
+    }
+    proxyStatusText(tt("proxy.checkFail", "连通失败") + (result.error ? ": " + result.error : ""));
+  };
 
   api.showAbout = function (info) {
     info = info || {};
@@ -2147,11 +2311,9 @@
       // 跟随系统时 OS 换外观：页面样式由媒体查询自己跟，图标颜色要手动刷。
       try {
         if (window.matchMedia) {
-          window
-            .matchMedia("(prefers-color-scheme: dark)")
-            .addEventListener("change", function () {
-              if (themeModeNow() === "system") renderHeaderColors();
-            });
+          window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () {
+            if (themeModeNow() === "system") renderHeaderColors();
+          });
         }
       } catch (ignored) {}
       setInterval(headerSafetyCheck, 4000);
@@ -2208,9 +2370,11 @@
         if (record.target && record.target.nodeName === "STYLE") {
           originalPageStyles.delete(record.target);
           changed = true;
-        } else if (Array.from(record.addedNodes || []).some(function (node) {
-          return node.nodeName === "STYLE";
-        })) {
+        } else if (
+          Array.from(record.addedNodes || []).some(function (node) {
+            return node.nodeName === "STYLE";
+          })
+        ) {
           changed = true;
         }
       }
