@@ -434,9 +434,18 @@ func main() {
 			saved, _ := json.Marshal(update.LoadProxyConfig(proxyPath(dataDir)))
 			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setProxyConfig(%s);", saved))
 		case "checkProxy":
+			// 优先用对话框传来的表单值（测试不要求先保存）；空 payload 才回退已存配置。
+			cfg := update.LoadProxyConfig(proxyPath(dataDir))
+			if len(args) > 0 {
+				raw, _ := json.Marshal(args)
+				var form update.ProxyConfig
+				if err := json.Unmarshal(raw, &form); err == nil {
+					cfg = form
+				}
+			}
 			go func() {
 				result := map[string]any{"ok": false}
-				client, err := update.LoadProxyConfig(proxyPath(dataDir)).Client(10 * time.Second)
+				client, err := cfg.Client(10 * time.Second)
 				if err == nil {
 					var resp *http.Response
 					resp, err = client.Get("https://github.com/")
