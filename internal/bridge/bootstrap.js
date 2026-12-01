@@ -2054,9 +2054,16 @@
         {
           label: tt("proxy.check", "测试连通"),
           onClick: function () {
+            var values = proxyFormValues();
+            // SVC #39 的坑：custom 模式地址为空时静默直连，纯代理网络下挂满
+            // 超时再报误导性的失败。对话框侧先拦一次，Go 侧再兜一次。
+            if (values.enabled && values.mode === "custom" && !values.url.trim()) {
+              proxyStatusText(tt("proxy.urlRequired", "请先填写代理地址，否则将直连目标站点"));
+              return;
+            }
             proxyStatusText(tt("proxy.checking", "正在测试…"));
             // 用对话框当前表单值测试，不要求先保存：勾了启用就该按勾了的测。
-            uiCommand("checkProxy", proxyFormValues());
+            uiCommand("checkProxy", values);
           },
         },
         {
@@ -2109,6 +2116,10 @@
   };
   api.proxyCheckResult = function (result) {
     result = result || {};
+    if (result.code === "urlRequired") {
+      proxyStatusText(tt("proxy.urlRequired", "请先填写代理地址，否则将直连目标站点"));
+      return;
+    }
     if (result.ok) {
       proxyStatusText(tt("proxy.checkOk", "连通成功") + (result.status ? " (HTTP " + result.status + ")" : ""));
       return;
