@@ -3,8 +3,8 @@
 // 按平台匹配裸二进制资产并用 sha256sums.txt 校验，进程退出后由后台脚本
 // 原子替换二进制（保留 .bak 供回滚）再重新拉起。
 //
-// 与 SVC 的差异只有外围：GTasks 没有代理服务 / 多线程下载器 / GitHub 镜像，
-// 网络一律走 http.DefaultTransport（尊重 http_proxy 等环境变量）。
+// 外围能力与 SVC 对齐了一部分：代理配置（关闭 / 跟随系统 / 自定义）与
+// GitHub 镜像，见 proxy.go；关闭时仍走 DefaultTransport（尊重 http_proxy 等环境变量）。
 //
 // GitHub 未认证 API 每 IP 每小时 60 次，超了返回 403/429（共享出口 IP 很容易被
 // 别的工具耗光）。检查遇到限流时自动走不依赖 API 的兜底链：web 端
@@ -83,6 +83,10 @@ type Updater struct {
 	emit func(Event)
 	quit func()
 
+	// proxyLoader 由宿主注入：每次网络操作前读最新代理配置，工作台里改完
+	// 立即生效、不用重启。nil 视为关闭。
+	proxyLoader func() ProxyConfig
+
 	mu      sync.Mutex
 	busy    bool
 	checked bool
@@ -98,6 +102,29 @@ func NewUpdater(info AppInfo, emit func(Event), quit func()) *Updater {
 }
 
 func (u *Updater) Info() AppInfo { return u.info }
+
+// SetProxyLoader 注入代理配置读取器；检查 / 下载每次发起请求前都会调用它，
+// 所以配置改动对下一次网络操作立即生效。
+func (u *Updater) SetProxyLoader(loader func() ProxyConfig) {
+	u.proxyLoader = loader
+}
+
+func (u *Updater) proxy() ProxyConfig {
+	if u.proxyLoader == nil {
+		return ProxyConfig{}
+	}
+	return u.proxyLoader()
+}
+
+// client 构造带代理的 http.Client；代理配置解析失败时回退裸 client，
+// 不让代理写错把更新功能本身带走。
+func (u *Updater) client(timeout time.Duration) *http.Client {
+	client, err := u.proxy().Client(timeout)
+	if err != nil {
+		return &http.Client{Timeout: timeout}
+	}
+	return client
+}
 
 // Latest 返回最近一次检查结论；没检查过 ok 为 false。
 func (u *Updater) Latest() (UpdateInfo, bool) {
@@ -174,8 +201,9 @@ func (u *Updater) check() (UpdateInfo, error) {
 	if u.info.UpdateURL == "" {
 		return UpdateInfo{}, fmt.Errorf("update URL is not configured")
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
-	listURL := strings.TrimSuffix(u.info.UpdateURL, "/latest")
+	cfg := u.proxy()
+	client := u.client(20 * time.Second)
+	listURL := cfg.ApplyGithubMirror(strings.TrimSuffix(u.info.UpdateURL, "/latest"))
 	req, err := http.NewRequest(http.MethodGet, listURL, nil)
 	if err != nil {
 		return UpdateInfo{}, fmt.Errorf("build request: %w", err)
@@ -230,9 +258,9 @@ func (u *Updater) check() (UpdateInfo, error) {
 	}
 	info.HasUpdate = true
 	info.Changelog = release.Body
-	info.DownloadURL = asset.BrowserDownloadURL
+	info.DownloadURL = cfg.ApplyGithubMirror(asset.BrowserDownloadURL)
 	info.Filename = asset.Name
-	if sha := fetchAssetSha256(client, release.Assets, asset.Name); sha != "" {
+	if sha := u.fetchAssetSha256(client, release.Assets, asset.Name); sha != "" {
 		info.Sha256 = sha
 	}
 	return info, nil
@@ -327,11 +355,11 @@ func (u *Updater) checkViaWeb() (UpdateInfo, error) {
 	if !ok {
 		return UpdateInfo{}, fmt.Errorf("cannot derive a web release URL from %q", u.info.UpdateURL)
 	}
-	stop := &http.Client{
-		Timeout: 20 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	cfg := u.proxy()
+	webURL = cfg.ApplyGithubMirror(webURL)
+	stop := u.client(20 * time.Second)
+	stop.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
 	}
 	resp, err := stop.Get(webURL)
 	if err != nil {
@@ -360,7 +388,7 @@ func (u *Updater) checkViaWeb() (UpdateInfo, error) {
 	}
 	base := strings.TrimSuffix(webURL, "/releases/latest")
 	downloadURL := fmt.Sprintf("%s/releases/download/%s/%s", base, tag, name)
-	follow := &http.Client{Timeout: 20 * time.Second}
+	follow := u.client(20 * time.Second)
 	head, err := follow.Head(downloadURL)
 	if err != nil {
 		return UpdateInfo{}, fmt.Errorf("network error, unable to reach release asset: %w", err)
@@ -378,11 +406,11 @@ func (u *Updater) checkViaWeb() (UpdateInfo, error) {
 
 // fetchAssetSha256 从 sha256sums.txt 里取 filename 对应的哈希；清单缺失或
 // 没列这个文件时返回空串，Download 随之跳过校验（兼容老 release）。
-func fetchAssetSha256(client *http.Client, assets []githubAsset, filename string) string {
+func (u *Updater) fetchAssetSha256(client *http.Client, assets []githubAsset, filename string) string {
 	var sumsURL string
 	for _, a := range assets {
 		if a.Name == "sha256sums.txt" {
-			sumsURL = a.BrowserDownloadURL
+			sumsURL = u.proxy().ApplyGithubMirror(a.BrowserDownloadURL)
 			break
 		}
 	}
@@ -436,7 +464,7 @@ func (u *Updater) Download() error {
 
 	// 下载不设整体超时：资产十几兆，慢线路（直连 CDN 几十 KB/s）下整体超时
 	// 必然在收尾前掐断；卡死由 TCP 层自己报错兜底。
-	client := &http.Client{}
+	client := u.client(0)
 	resp, err := client.Get(info.DownloadURL)
 	if err != nil {
 		f.Close()

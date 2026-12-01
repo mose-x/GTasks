@@ -147,7 +147,10 @@ func main() {
 			quit()
 		}
 	})
-	controlServer := startControlServer(withUpdateRoutes(apiHandler, updater))
+	updater.SetProxyLoader(func() update.ProxyConfig {
+		return update.LoadProxyConfig(proxyPath(dataDir))
+	})
+	controlServer := startControlServer(withProxyRoutes(withUpdateRoutes(apiHandler, updater), proxyPath(dataDir)))
 
 	app := application.New(application.Options{
 		Name:        "GTasks",
@@ -192,6 +195,9 @@ func main() {
 		// 从导航到 Google 首屏渲染完有 1~3 秒空档，底色跟主题走，页面侧再由
 		// bootstrap 盖一层同色的启动遮罩。
 		BackgroundColour: rgbaOf(theme.PageBackground(startDark)),
+		// Windows 的标题栏主题在创建窗口时就要定下来：创建后再补 DWM 属性会
+		// 和 Wails 自己的初始化抢，保存的明亮模式首屏会先闪成系统暗色。
+		Windows: application.WindowsWindow{Theme: windowsThemeOf(themeManager.Mode())},
 	}
 	if runtime.GOOS == "windows" {
 		// The Windows backend never applies WebviewWindowOptions.JS to a window
@@ -282,6 +288,7 @@ func main() {
 			MinHeight: 560,
 			// 工作台固定深色，底色跟 workbench.css 的 --bg 一致。
 			BackgroundColour: rgbaOf(theme.WorkbenchBackground()),
+			Windows:          application.WindowsWindow{Theme: application.Dark},
 			Mac: application.MacWindow{
 				// 工作台是逆向工具，固定深色；不跟全局主题走，避免浅色模式下
 				// 标题栏和内容区一个白一个黑。
@@ -362,17 +369,17 @@ func main() {
 		themePicker.open(win, name, themeManager.Mode(), x, y)
 	})
 
-	// 主题切换后把模式推给窗口：Google 页的配色全靠 prefers-color-scheme 媒体
-	// 查询驱动，原生外观一变立刻重算，不需要重载；工作台改自己的 data-theme，
-	// 并刷新 Google 页注入的主题按钮图标。媒体查询确实没跟上时（个别 WebView
-	// 不同步窗口外观），页面回报 reloadForTheme，由下面那个命令兜底重载。
+	// 主题切换后把模式推给窗口：Windows 的 WebView2 不跟随原生外观，由页面
+	// 直接重建样式；其它平台仍靠 prefers-color-scheme 即时重算。工作台改自己
+	// 的 data-theme，并刷新 Google 页注入的主题按钮图标。
+	forcePageTheme := runtime.GOOS == "windows"
 	themeManager.OnChange(func(mode theme.Mode) {
 		script := fmt.Sprintf("window.__gtasksTheme&&window.__gtasksTheme(%q);", string(mode))
 		if workbench := lookupWindow(workbenchName); workbench != nil {
 			workbench.ExecJS(script)
 		}
 		dark := theme.EffectiveDark(mode)
-		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t);", string(mode), dark))
+		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t,%t);", string(mode), dark, forcePageTheme))
 
 		// 标题栏跟内容一起变；工作台固定深色，不参与。
 		theme.ApplyWindow(mainWindow.NativeWindow(), mode)
@@ -412,6 +419,61 @@ func main() {
 		case "about":
 			payload, _ := json.Marshal(updater.Info())
 			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.showAbout(%s);", payload))
+		case "openProxySettings":
+			payload, _ := json.Marshal(update.LoadProxyConfig(proxyPath(dataDir)))
+			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.showProxyDialog(%s);", payload))
+		case "saveProxy":
+			raw, _ := json.Marshal(args)
+			var cfg update.ProxyConfig
+			if err := json.Unmarshal(raw, &cfg); err != nil {
+				break
+			}
+			result := map[string]any{"ok": false}
+			if err := cfg.Save(proxyPath(dataDir)); err != nil {
+				result["error"] = err.Error()
+			} else {
+				result["ok"] = true
+				saved, _ := json.Marshal(update.LoadProxyConfig(proxyPath(dataDir)))
+				mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setProxyConfig(%s);", saved))
+			}
+			payload, _ := json.Marshal(result)
+			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.proxySaveResult(%s);", payload))
+		case "checkProxy":
+			// 优先用对话框传来的表单值（测试不要求先保存）；空 payload 才回退已存配置。
+			cfg := update.LoadProxyConfig(proxyPath(dataDir))
+			if len(args) > 0 {
+				raw, _ := json.Marshal(args)
+				var form update.ProxyConfig
+				if err := json.Unmarshal(raw, &form); err == nil {
+					cfg = form
+				}
+			}
+			go func() {
+				result := map[string]any{"ok": false}
+				var err error
+				if cerr := cfg.CheckError(); cerr != nil {
+					result["code"] = "urlRequired"
+					err = cerr
+				} else {
+					var client *http.Client
+					client, err = cfg.Client(10 * time.Second)
+					if err == nil {
+						var resp *http.Response
+						resp, err = client.Get("https://github.com/")
+						if resp != nil {
+							resp.Body.Close()
+							result["status"] = resp.StatusCode
+						}
+					}
+				}
+				if err != nil {
+					result["error"] = err.Error()
+				} else {
+					result["ok"] = true
+				}
+				payload, _ := json.Marshal(result)
+				mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.proxyCheckResult(%s);", payload))
+			}()
 		case "checkUpdate":
 			go func() { _, _ = updater.Check() }()
 		case "downloadUpdate":
@@ -424,8 +486,8 @@ func main() {
 	// 页面每次加载完都会 announce 一次，趁机把当前主题补进注入的按钮。
 	sessionBridge.SetReadyHandler(func(json.RawMessage) {
 		mode := themeManager.Mode()
-		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t);",
-			string(mode), theme.EffectiveDark(mode)))
+		mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setThemeMode(%q,%t,%t);",
+			string(mode), theme.EffectiveDark(mode), forcePageTheme))
 		// 升级对话框要显示「当前版本」，页面加载完就把版本号推下去。
 		mainWindow.ExecJS(fmt.Sprintf("window.__gtasksVersion = %q;", version))
 		// 页面每次加载完都补一次词表，保证注入按钮的文案和当前语言同步。
@@ -484,6 +546,67 @@ func main() {
 // not fatal: the in-app windows keep working either way.
 // withUpdateRoutes 把自升级控制端点挂进控制面：/api/update 用 curl 就能脚本化
 // 检查 / 下载 / 应用 / 回滚全流程（验证脚本靠它），其余路径原样落回 apiHandler。
+// withProxyRoutes 把代理配置的读写与连通性自检挂进控制面：
+// GET /api/proxy 读配置，POST /api/proxy 保存（归一化后落盘），
+// POST /api/proxy/check 用当前配置实连一次 github.com 回报结果。
+// check 的目标是固定地址，不接受外部传入 URL，没有 SSRF 面。
+func withProxyRoutes(next http.Handler, path string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/proxy", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_ = json.NewEncoder(w).Encode(update.LoadProxyConfig(path))
+		case http.MethodPost:
+			var cfg update.ProxyConfig
+			if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err := cfg.Save(path); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(update.LoadProxyConfig(path))
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+	mux.HandleFunc("/api/proxy/check", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		result := map[string]any{"ok": false}
+		cfg := update.LoadProxyConfig(path)
+		var err error
+		if cerr := cfg.CheckError(); cerr != nil {
+			result["code"] = "urlRequired"
+			err = cerr
+		} else {
+			var client *http.Client
+			client, err = cfg.Client(10 * time.Second)
+			if err == nil {
+				var resp *http.Response
+				resp, err = client.Get("https://github.com/")
+				if resp != nil {
+					resp.Body.Close()
+					result["status"] = resp.StatusCode
+				}
+			}
+		}
+		if err != nil {
+			result["error"] = err.Error()
+		} else {
+			result["ok"] = true
+		}
+		_ = json.NewEncoder(w).Encode(result)
+	})
+	mux.Handle("/", next)
+	return mux
+}
+
 func withUpdateRoutes(next http.Handler, updater *update.Updater) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/update", updateHandler(updater))
@@ -756,6 +879,25 @@ func applyWindowThemeSoon(win *application.WebviewWindow, mode func() theme.Mode
 			time.Sleep(10 * time.Millisecond)
 		}
 	}()
+}
+
+// windowsThemeOf 把全局外观模式翻译成 Wails 的 Windows 窗口主题：跟随系统时
+// 交给 Wails 监听 OS 变化，固定明亮 / 暗黑则在创建窗口时钉死，避免首屏标题栏
+// 先按系统外观闪一下。
+func windowsThemeOf(mode theme.Mode) application.Theme {
+	switch mode {
+	case theme.Light:
+		return application.Light
+	case theme.Dark:
+		return application.Dark
+	default:
+		return application.SystemDefault
+	}
+}
+
+// proxyPath 是更新代理配置的持久化位置，与主题 / 语言同一个数据目录。
+func proxyPath(dataDir string) string {
+	return filepath.Join(dataDir, "proxy.json")
 }
 
 // themePath 是全局外观模式的持久化位置。
