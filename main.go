@@ -419,6 +419,40 @@ func main() {
 		case "about":
 			payload, _ := json.Marshal(updater.Info())
 			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.showAbout(%s);", payload))
+		case "openProxySettings":
+			payload, _ := json.Marshal(update.LoadProxyConfig(proxyPath(dataDir)))
+			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.showProxyDialog(%s);", payload))
+		case "saveProxy":
+			raw, _ := json.Marshal(args)
+			var cfg update.ProxyConfig
+			if err := json.Unmarshal(raw, &cfg); err != nil {
+				break
+			}
+			if err := cfg.Save(proxyPath(dataDir)); err != nil {
+				break
+			}
+			saved, _ := json.Marshal(update.LoadProxyConfig(proxyPath(dataDir)))
+			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setProxyConfig(%s);", saved))
+		case "checkProxy":
+			go func() {
+				result := map[string]any{"ok": false}
+				client, err := update.LoadProxyConfig(proxyPath(dataDir)).Client(10 * time.Second)
+				if err == nil {
+					var resp *http.Response
+					resp, err = client.Get("https://github.com/")
+					if resp != nil {
+						resp.Body.Close()
+						result["status"] = resp.StatusCode
+					}
+				}
+				if err != nil {
+					result["error"] = err.Error()
+				} else {
+					result["ok"] = true
+				}
+				payload, _ := json.Marshal(result)
+				mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.proxyCheckResult(%s);", payload))
+			}()
 		case "checkUpdate":
 			go func() { _, _ = updater.Check() }()
 		case "downloadUpdate":
