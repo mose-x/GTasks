@@ -428,11 +428,16 @@ func main() {
 			if err := json.Unmarshal(raw, &cfg); err != nil {
 				break
 			}
+			result := map[string]any{"ok": false}
 			if err := cfg.Save(proxyPath(dataDir)); err != nil {
-				break
+				result["error"] = err.Error()
+			} else {
+				result["ok"] = true
+				saved, _ := json.Marshal(update.LoadProxyConfig(proxyPath(dataDir)))
+				mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setProxyConfig(%s);", saved))
 			}
-			saved, _ := json.Marshal(update.LoadProxyConfig(proxyPath(dataDir)))
-			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.setProxyConfig(%s);", saved))
+			payload, _ := json.Marshal(result)
+			mainWindow.ExecJS(fmt.Sprintf("window.__gtask&&window.__gtask.proxySaveResult(%s);", payload))
 		case "checkProxy":
 			// 优先用对话框传来的表单值（测试不要求先保存）；空 payload 才回退已存配置。
 			cfg := update.LoadProxyConfig(proxyPath(dataDir))
