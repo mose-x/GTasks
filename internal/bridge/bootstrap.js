@@ -2114,6 +2114,15 @@
     var mirror = document.getElementById("gtasks-proxy-mirror");
     if (mirror) mirror.value = cfg.githubMirror || "";
   };
+  // 保存结果回显：成功刷状态行并同步归一化后的表单值，失败给原因。
+  api.proxySaveResult = function (result) {
+    result = result || {};
+    if (result.ok) {
+      proxyStatusText(tt("proxy.saved", "已保存，下一次检查 / 下载更新即生效"));
+      return;
+    }
+    proxyStatusText(tt("proxy.saveFail", "保存失败") + (result.error ? ": " + result.error : ""));
+  };
   api.proxyCheckResult = function (result) {
     result = result || {};
     if (result.code === "urlRequired") {
