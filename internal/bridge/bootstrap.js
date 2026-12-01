@@ -2055,7 +2055,8 @@
           label: tt("proxy.check", "测试连通"),
           onClick: function () {
             proxyStatusText(tt("proxy.checking", "正在测试…"));
-            uiCommand("checkProxy", {});
+            // 用对话框当前表单值测试，不要求先保存：勾了启用就该按勾了的测。
+            uiCommand("checkProxy", proxyFormValues());
           },
         },
         {
