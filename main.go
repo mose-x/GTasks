@@ -147,7 +147,10 @@ func main() {
 			quit()
 		}
 	})
-	controlServer := startControlServer(withUpdateRoutes(apiHandler, updater))
+	updater.SetProxyLoader(func() update.ProxyConfig {
+		return update.LoadProxyConfig(proxyPath(dataDir))
+	})
+	controlServer := startControlServer(withProxyRoutes(withUpdateRoutes(apiHandler, updater), proxyPath(dataDir)))
 
 	app := application.New(application.Options{
 		Name:        "GTasks",
@@ -488,6 +491,59 @@ func main() {
 // not fatal: the in-app windows keep working either way.
 // withUpdateRoutes 把自升级控制端点挂进控制面：/api/update 用 curl 就能脚本化
 // 检查 / 下载 / 应用 / 回滚全流程（验证脚本靠它），其余路径原样落回 apiHandler。
+// withProxyRoutes 把代理配置的读写与连通性自检挂进控制面：
+// GET /api/proxy 读配置，POST /api/proxy 保存（归一化后落盘），
+// POST /api/proxy/check 用当前配置实连一次 github.com 回报结果。
+// check 的目标是固定地址，不接受外部传入 URL，没有 SSRF 面。
+func withProxyRoutes(next http.Handler, path string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/proxy", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_ = json.NewEncoder(w).Encode(update.LoadProxyConfig(path))
+		case http.MethodPost:
+			var cfg update.ProxyConfig
+			if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err := cfg.Save(path); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(update.LoadProxyConfig(path))
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+	mux.HandleFunc("/api/proxy/check", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		result := map[string]any{"ok": false}
+		client, err := update.LoadProxyConfig(path).Client(10 * time.Second)
+		if err == nil {
+			var resp *http.Response
+			resp, err = client.Get("https://github.com/")
+			if resp != nil {
+				resp.Body.Close()
+				result["status"] = resp.StatusCode
+			}
+		}
+		if err != nil {
+			result["error"] = err.Error()
+		} else {
+			result["ok"] = true
+		}
+		_ = json.NewEncoder(w).Encode(result)
+	})
+	mux.Handle("/", next)
+	return mux
+}
+
 func withUpdateRoutes(next http.Handler, updater *update.Updater) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/update", updateHandler(updater))
@@ -774,6 +830,11 @@ func windowsThemeOf(mode theme.Mode) application.Theme {
 	default:
 		return application.SystemDefault
 	}
+}
+
+// proxyPath 是更新代理配置的持久化位置，与主题 / 语言同一个数据目录。
+func proxyPath(dataDir string) string {
+	return filepath.Join(dataDir, "proxy.json")
 }
 
 // themePath 是全局外观模式的持久化位置。
