@@ -364,7 +364,7 @@ The "?" menu in the main window carries two extra entries: **Check for updates�
 - **Rollback**: the previous binary stays next to the current one as `<exe>.bak`; `POST /api/update {"action":"rollback"}` restores it through the same wait-and-swap script.
 - **Scripting**: `GET /api/update` reports the last check and backup state; `POST /api/update` accepts `check|download|apply|rollback`, so the whole flow is drivable with curl.
 
-macOS note: the bundle is deliberately unsigned (see the MDM / Gatekeeper section). The quarantine attribute stays on the `.app` after a self-update, so Gatekeeper may ask for the one-time right-click → Open confirmation again. Do not `xattr -cr` it.
+macOS note: the arm64 bundle keeps an ad-hoc signature (the kernel requires it); the Intel bundle is deliberately unsigned (see the MDM / Gatekeeper section). The quarantine attribute stays on the `.app` after a self-update, so Gatekeeper may ask for the one-time open confirmation again; the update script re-seals the arm64 bundle after syncing `Info.plist`. Do not `xattr -cr` the Intel build.
 
 ## Build & run
 
@@ -391,8 +391,26 @@ rasterises with headless Chrome, so a local Chrome is required).
 | Linux   | `CGO_ENABLED=0 go build -tags purego -o gtasks .`                  | Runtime libraries only: `libgtk-3-0 libwebkit2gtk-4.1-0` (Arch: `gtk3 webkit2gtk-4.1`)                       |
 
 All six targets (Windows amd64/arm64, Linux amd64/arm64 purego, macOS amd64/arm64) are
-verified with `go build`; **on-device smoke tests for Windows and Linux are still
-outstanding**.
+verified with `go build`. macOS arm64 / amd64 and Linux arm64 have been smoke-tested on
+devices (2026-12-20: macOS 27.3 Apple Silicon; Linux arm64 in a Parallels Ubuntu 24.04 VM
+with window, WebKit rendering and the local control port all working); **the Windows
+on-device smoke test is still outstanding**. Inside the VM the embedded page stops at
+Google's 302 login redirect (curl follows the same chain to the sign-in page fine),
+likely a VM WebKit-environment quirk to re-check on real hardware.
+
+Linux troubleshooting (measured in an Ubuntu 24.04 VM):
+
+- Startup dies with `bwrap: setting up uid map: Permission denied` → `Failed to fully
+  launch dbus-proxy`: Ubuntu 24.04+ AppArmor restricts unprivileged user namespaces by
+  default, so the WebKitGTK sandbox cannot start. Launch with
+  `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` (disables the WebKit process sandbox —
+  weigh the security trade-off), or relax the restriction via
+  `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+- In VMs / environments without GPU acceleration, if it still aborts inside the GTK
+  main loop, add `WEBKIT_DISABLE_COMPOSITING_MODE=1` (disables WebKit compositing
+  acceleration).
+- Both variables are environment-specific workarounds, not packaging defects; whether
+  they are needed depends on the distro's userns policy and GPU environment.
 
 ### Release artifacts
 
@@ -413,13 +431,16 @@ published as pre-releases. Pushing a branch or PR runs
 `.github/workflows/ci.yml` (gofmt + vet + tests on all three platforms). Details in
 `scripts/README.md`.
 
-macOS artifacts are **not code-signed**: under strict MDM an ad-hoc signature is rejected
-by amfid with `-423`, which is worse than no signature at all, so packaging strips the
-ad-hoc signature the Go linker applies and stamps the DMG with `com.apple.quarantine` —
-first launch then goes through the Gatekeeper "right-click → Open" bypass. **Do not run
-`xattr -cr`**: clearing the quarantine attribute routes the launch through the provenance
-path, which SIGKILLs unsigned binaries (exit 137). If an install still refuses to launch,
-run `./scripts/run-first-installed-local-mac.sh` once.
+macOS signing is **split by architecture**: the arm64 build keeps an explicit ad-hoc
+signature — Apple Silicon SIGKILLs unsigned binaries at exec (exit 137) and no Gatekeeper
+bypass can save them; the Intel build is deliberately unsigned, because under strict MDM
+an ad-hoc signature is rejected by amfid with `-423`, worse than no signature at all.
+Packaging stamps the Intel DMG with `com.apple.quarantine` so first launch goes through
+Gatekeeper's one-time confirmation (macOS 15+: System Settings → Privacy & Security →
+"Open Anyway"; older systems: right-click → Open). **Do not run `xattr -cr` on the Intel
+build**: clearing quarantine routes the launch through the provenance path, which
+SIGKILLs unsigned binaries (exit 137); the signed arm64 build survives either path.
+If an install still refuses to launch, run `./scripts/run-first-installed-local-mac.sh` once.
 
 ### Commit rules and branch flow
 

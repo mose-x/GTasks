@@ -70,7 +70,10 @@ StartupNotify=true
 DESKTOP
 
 # --- tar.gz：给不用 deb/rpm 的发行版，解到 / 即完成安装（需要 root）。
-tar -czf "build/bin/${TAR_NAME}" -C "$STAGING" usr
+# COPYFILE_DISABLE=1：macOS 的 bsdtar 默认把 xattr / AppleDouble 塞进 tar
+# （Linux 解出 usr/bin/._gtasks 垃圾文件 + LIBARCHIVE.xattr 告警）。GNU tar 忽略
+# 这个环境变量，CI（ubuntu）不受影响。
+COPYFILE_DISABLE=1 tar -czf "build/bin/${TAR_NAME}" -C "$STAGING" usr
 
 # --- .deb / .rpm：有 fpm 就打，没有就只留裸二进制与 tar.gz。
 if command -v fpm >/dev/null 2>&1; then
