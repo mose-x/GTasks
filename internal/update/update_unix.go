@@ -130,6 +130,8 @@ fi`, bundleQ, exeQ)
 // 不同步的话 Finder「显示简介」/ LaunchServices 读到的还是 dmg 打包时的版本。
 // 版本直接从落地的新二进制读（它自己 -version 会打印），并过一遍严格字符集
 // 再进 PlistBuddy，避免脏输出注入 shell。bundle 外整段是 no-op。
+// arm64 的 bundle ad-hoc 签名封印了 Info.plist，改完必须重封，否则下次启动
+// Gatekeeper 会把封印不一致的 bundle 当「已损坏」拦下。
 func buildBundleVersionSync(exeQ string) string {
 	return fmt.Sprintf(`plist=$(dirname %s)/../Info.plist
 if [ -f "$plist" ] && [ -x /usr/libexec/PlistBuddy ]; then
@@ -143,6 +145,9 @@ if [ -f "$plist" ] && [ -x /usr/libexec/PlistBuddy ]; then
             /usr/libexec/PlistBuddy -c "Set :$key $new_ver" "$plist" 2>/dev/null ||
                 /usr/libexec/PlistBuddy -c "Add :$key string $new_ver" "$plist" 2>/dev/null || true
         done
+        if [ "$(uname -m)" = "arm64" ] && command -v codesign >/dev/null 2>&1; then
+            codesign --force -s - "$(dirname "$plist")/.." 2>/dev/null || true
+        fi
     fi
 fi`, exeQ, exeQ)
 }

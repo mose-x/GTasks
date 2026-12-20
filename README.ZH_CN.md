@@ -310,7 +310,7 @@ batchexecute 调用，参数是 `text/template` 模板。目前 `snapshot` 走�
 - **回滚**：旧二进制以 `<exe>.bak` 留在现二进制旁边；`POST /api/update {"action":"rollback"}` 走同一套「等退出再替换」脚本还原。
 - **脚本化**：`GET /api/update` 回报最近一次检查与备份状态；`POST /api/update` 接受 `check|download|apply|rollback`，全流程可以用 curl 驱动。
 
-macOS 注意：bundle 故意不签名（见上文 MDM / Gatekeeper 一节）。自升级后 quarantine 属性仍在 `.app` 上，Gatekeeper 可能再要一次「右键 → 打开」确认；不要对它执行 `xattr -cr`。
+macOS 注意：arm64 bundle 保留 ad-hoc 签名（内核强制），Intel bundle 故意不签名（见上文 MDM / Gatekeeper 一节）。自升级后 quarantine 属性仍在 `.app` 上，Gatekeeper 可能再要一次首启确认；升级脚本同步 `Info.plist` 后会重封 arm64 的 bundle 签名。不要对 Intel 包执行 `xattr -cr`。
 
 ## 构建与运行
 
@@ -336,7 +336,23 @@ make help                   # 全部目标
 | Linux   | `CGO_ENABLED=0 go build -tags purego -o gtasks .`                  | 只需运行时库 `libgtk-3-0 libwebkit2gtk-4.1-0`（Arch：`gtk3 webkit2gtk-4.1`）    |
 
 六个目标（Windows amd64/arm64、Linux amd64/arm64 purego、macOS amd64/arm64）都已通过
-`go build` 验证；Windows 与 Linux 的**实机冒烟测试还没做**。
+`go build` 验证。macOS arm64 / amd64 与 Linux arm64 已做实机冒烟（2026-12-20：
+macOS 27.3 Apple Silicon 实机；Linux arm64 在 Parallels 的 Ubuntu 24.04 VM 里窗口、
+WebKit 渲染、本地控制端口均正常）；**Windows 实机冒烟还没做**。VM 里内嵌页停在
+Google 的 302 登录重定向（同一条链 curl 能正常跟到登录页），疑似 VM 的 WebKit 环境
+所致，待实机复核。
+
+Linux 排障（Ubuntu 24.04 VM 实测）：
+
+- 启动报 `bwrap: setting up uid map: Permission denied` → `Failed to fully launch
+  dbus-proxy` 后崩溃：Ubuntu 24.04+ 的 AppArmor 默认限制非特权 user namespace，
+  WebKitGTK 沙箱起不来。用 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` 启动
+  （关闭 WebKit 进程沙箱，安全取舍自行评估），或
+  `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` 放开限制。
+- VM / 无 GPU 加速环境里若仍在 GTK 主循环 abort，再加
+  `WEBKIT_DISABLE_COMPOSITING_MODE=1`（关 WebKit 合成加速）。
+- 这两个变量是环境特异的绕过手段，不是打包缺陷；是否需要取决于发行版的 userns
+  策略与 GPU 环境。
 
 ### 发布产物
 
@@ -354,11 +370,14 @@ make help                   # 全部目标
 附带 `sha256sums.txt`；带 `-rc` / `-beta` 后缀的标签标为 pre-release。
 推分支 / PR 时 `.github/workflows/ci.yml` 跑 gofmt + vet + 三平台测试。细节见 `scripts/README.md`。
 
-macOS 产物**不做代码签名**：ad-hoc 签名在严格 MDM 管控的机器上会被 amfid 以 `-423` 拒绝，
-比完全不签名更糟，所以打包时会主动剥掉 Go 链接器打的 ad-hoc 签名，并给 DMG 打上
-`com.apple.quarantine`——首次打开走「右键 → 打开」这条 Gatekeeper 旁路。
-**不要 `xattr -cr`**：清掉隔离属性会改走 provenance 校验路径，未签名程序被直接
-SIGKILL（退出码 137）。装完实在打不开就跑一次 `./scripts/run-first-installed-local-mac.sh`。
+macOS 签名**按架构分流**：arm64 包显式保留 ad-hoc 签名——Apple Silicon 内核在 exec
+时直接 SIGKILL 未签名二进制（退出码 137），任何 Gatekeeper 旁路都救不回来；Intel 包
+故意不签名，因为严格 MDM 管控的机器上 ad-hoc 会被 amfid 以 `-423` 拒绝，比不签更糟。
+打包时给 Intel DMG 打上 `com.apple.quarantine`，首启走 Gatekeeper 的一次性确认
+（macOS 15+：系统设置 → 隐私与安全性 → 「仍要打开」；旧系统：右键 → 打开）。
+**不要对 Intel 包执行 `xattr -cr`**：清掉隔离属性会改走 provenance 校验路径，
+未签名程序被直接 SIGKILL（退出码 137）；带签名的 arm64 包两条路都活得下来。
+装完实在打不开就跑一次 `./scripts/run-first-installed-local-mac.sh`。
 
 ### 提交规范与分支流程
 

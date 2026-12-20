@@ -92,9 +92,9 @@ jobs:
           path: build/bin/gtasks-${{ env.VERSION }}-*
 
   # ====== macOS ======
-  # 产物不做代码签名，也不做 ad-hoc 签名：严格 MDM 管控的 Mac 上 ad-hoc 会被
-  # amfid 以 -423 拒绝，比未签名更糟；DMG 会主动打上 com.apple.quarantine，
-  # 让拖进 /Applications 的 .app 走 Gatekeeper 的「右键 → 打开」旁路。
+  # 签名按架构分流：arm64 显式 ad-hoc（Apple Silicon 未签名 exec 即 SIGKILL）；
+  # amd64 不签名（严格 MDM 的 Intel Mac 上 ad-hoc 会被 amfid 以 -423 拒绝）。
+  # DMG 主动打 com.apple.quarantine，首启走 Gatekeeper 一次性确认。
   # 详见 scripts/README.md 的 MDM 一节。
   build-macos:
     strategy:

@@ -5,7 +5,7 @@
 | `build-macos.sh`                   | macOS（amd64 / arm64）   | `.dmg`                                                 |
 | `build-windows.sh`                 | Windows（amd64 / arm64） | `.exe` + NSIS 安装包 `-installer.exe`                  |
 | `build-linux.sh`                   | Linux（amd64 / arm64）   | 裸二进制 + `.tar.gz`（+ `.deb` / `.rpm`，装了 fpm 时） |
-| `run-first-installed-local-mac.sh` | macOS（安装后修复）      | 剥 ad-hoc 签名 + 重打 quarantine                       |
+| `run-first-installed-local-mac.sh` | macOS（安装后修复）      | arm64 重打 ad-hoc；Intel 剥签名 + 重打 quarantine      |
 | `verify-lang-switch.py`            | 跨平台                   | 语言 / 主题切换的端到端回归（`make verify`）           |
 
 三个 `build-*.sh` 都是 `./脚本 <版本号> [架构]`，架构默认取本机 `GOARCH`。
@@ -100,20 +100,27 @@ git push origin v1.0.0
 
 ---
 
-## MDM / Gatekeeper（macOS 未签名应用）
+## MDM / Gatekeeper（macOS 签名策略）
 
-本项目不做代码签名，也没有 Apple 开发者证书。要点：
+本项目没有 Apple 开发者证书，签名按架构分流（2026-12-20 实机验证，macOS 27.3）：
 
-- **不 ad-hoc 签名**。严格 MDM 管控的 Mac 上，ad-hoc（`codesign --sign -`）会被
-  amfid 以 `-423` 拒绝，比完全不签名更糟。
-- **剥掉 Go 链接器自动打的 ad-hoc 签名**，bundle 与内层二进制都要剥：只剥 bundle
-  会留下签名不一致，Gatekeeper 照样拦。arm64 内核会在 exec 时补一个 ad-hoc 签名，
-  所以剥掉是安全的。
-- **保留 `com.apple.quarantine`**。带隔离属性的 .app 走 Gatekeeper，用户
-  「右键 → 打开」就能过；`xattr -cr` 清掉隔离属性反而会走 provenance 校验路径，
-  未签名程序被直接 SIGKILL（退出码 137）。DMG 也由 `build-macos.sh` 主动打上
-  这个属性，覆盖本机构建 / CI 上传后属性丢失的情况。
-- DMG 里放了一份 `READ ME FIRST.txt`，中英双语写明「右键 → 打开」与「不要 `xattr -cr`」。
+- **arm64 必须带签名**。Apple Silicon 内核要求可执行页有有效签名，未签名 arm64
+  二进制 exec 时直接 SIGKILL（退出码 137），「右键 → 打开」等任何旁路都无效。
+  旧文档「arm64 内核会在 exec 时自动补 ad-hoc」的说法不成立。打包时显式
+  `codesign --force -s -`（内层二进制 + bundle）。严格 MDM 的 arm64 机器上
+  ad-hoc 仍可能被 amfid 拒（-423），但不签必死，ad-hoc 是唯一可行解。
+- **amd64 故意不签名**。Intel 允许未签名执行；严格 MDM 管控的 Intel Mac 上
+  ad-hoc 会被 amfid 以 `-423` 拒绝，比不签更糟，所以剥掉 Go 链接器的 ad-hoc
+  （bundle 与内层二进制都剥，避免签名不一致）。
+- **quarantine 只给 Intel 包打**。`build-macos.sh` 只给 amd64 DMG 主动打
+  `com.apple.quarantine`，覆盖本机构建 / CI 上传后属性丢失的情况；首启走
+  Gatekeeper 一次性确认：macOS 15+ 在「系统设置 → 隐私与安全性 → 仍要打开」
+  （右键 → 打开旁路已取消），macOS 14 及更早右键 → 打开。对未签名的 Intel 包，
+  `xattr -cr` 会改走 provenance 路径直接 SIGKILL（137），不要做。
+  arm64 包不打这个戳：ad-hoc 签名 + 无 quarantine 已实机验证可启动；macOS 27
+  上脚本自打的 0083 戳被原样继承（如 cp 安装）反而触发 syspolicyd fail-closed
+  SIGKILL。浏览器下载会自己打 Safari 戳，Finder 安装时转成已评估状态。
+- DMG 里放了一份 `READ ME FIRST.txt`，中英双语按架构写明首启路径。
 
 如果装完还是打不开，跑一次：
 
@@ -121,4 +128,5 @@ git push origin v1.0.0
 ./scripts/run-first-installed-local-mac.sh
 ```
 
-它会剥签名、清 xattr、重新打一个干净的 quarantine，然后启动应用。
+arm64：重打 ad-hoc 签名、清 xattr 后启动；Intel：剥签名、清 xattr、重打干净
+quarantine 后启动。
