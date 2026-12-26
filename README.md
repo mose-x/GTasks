@@ -360,7 +360,7 @@ isolates cookies / localStorage by that value, so changing it forces a re-login.
 
 ## Self-update
 
-The "?" menu in the main window carries two extra entries: **Check for updates…** and **About GTasks**. The updater follows the same strategy as the SVC project:
+The "?" menu in the main window carries two extra entries: **Check for updates…** and **About GTasks**. Update strategy:
 
 - **Source**: the GitHub Releases list of this repo; only pure `vX.Y.Z` tags count, so rc/beta builds never reach users.
 - **Assets**: per-platform bare binaries — `gtasks-<ver>-macos-<arch>.bin`, `gtasks-<ver>-linux-<arch>`, `gtasks-<ver>-windows-<arch>.exe` (dmg/installer/deb/rpm are first-install only). Integrity is verified against the release's `sha256sums.txt`.
