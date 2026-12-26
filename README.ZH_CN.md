@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="build/app-icon.png" alt="GTasks logo" width="128" height="128">
+</p>
+
 # GTasks — Google Tasks 桌面客户端（Wails v3 + Go）
 
 **语言**：简体中文 | [English](README.md)

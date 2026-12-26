@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="build/app-icon.png" alt="GTasks logo" width="128" height="128">
+</p>
+
 # GTasks — a Google Tasks desktop client (Wails v3 + Go)
 
 **Language**: English | [简体中文](README.ZH_CN.md)
