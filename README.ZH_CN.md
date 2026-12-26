@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="build/app-icon.png" alt="GTasks logo" width="128" height="128">
+</p>
+
 # GTasks — Google Tasks 桌面客户端（Wails v3 + Go）
 
 **语言**：简体中文 | [English](README.md)
@@ -302,7 +306,7 @@ batchexecute 调用，参数是 `text/template` 模板。目前 `snapshot` 走�
 
 ## 自升级
 
-主窗口「?」菜单里多了两项：**检查更新…** 与 **关于 GTasks**。升级策略与 SVC 项目一致：
+主窗口「?」菜单里多了两项：**检查更新…** 与 **关于 GTasks**。升级策略：
 
 - **来源**：本仓库的 GitHub Releases 列表；只认纯 `vX.Y.Z` 的 tag，rc/beta 永远不会推给用户。
 - **资产**：各平台裸二进制 —— `gtasks-<ver>-macos-<arch>.bin`、`gtasks-<ver>-linux-<arch>`、`gtasks-<ver>-windows-<arch>.exe`（dmg / 安装包 / deb / rpm 只用于首装），下载后按 release 的 `sha256sums.txt` 校验完整性。
