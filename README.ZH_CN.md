@@ -5,6 +5,8 @@
 # GTasks — Google Tasks 桌面客户端（Wails v3 + Go）
 
 **语言**：简体中文 | [English](README.md)
+[![Release](https://img.shields.io/github/v/release/mose-x/GTasks?label=release)](https://github.com/mose-x/GTasks/releases/latest) [![CI](https://github.com/mose-x/GTasks/actions/workflows/ci.yml/badge.svg)](https://github.com/mose-x/GTasks/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) ![Stack](https://img.shields.io/badge/stack-Wails%20v3%20%2B%20Go-00ADD8)
+
 
 Google Tasks 的第三方桌面客户端。目标：**界面与网页版一致**，登录走 **Google 原生页面**，
 数据面覆盖官方 API 拿不到的能力（星标 / 截止时分 / 重复）。
