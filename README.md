@@ -6,6 +6,8 @@
 
 **Language**: English | [简体中文](README.ZH_CN.md)
 
+[![Release](https://img.shields.io/github/v/release/mose-x/GTasks?label=release)](https://github.com/mose-x/GTasks/releases/latest) [![CI](https://github.com/mose-x/GTasks/actions/workflows/ci.yml/badge.svg)](https://github.com/mose-x/GTasks/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) ![Stack](https://img.shields.io/badge/stack-Wails%20v3%20%2B%20Go-00ADD8)
+
 A third-party desktop client for Google Tasks. Goals: **a UI identical to the web app**,
 sign-in through **Google's own pages**, and data-plane coverage for the things the
 official API cannot do (stars / due times / recurrence).
